@@ -77,7 +77,7 @@ func (stepSysprepWindows) Run(ctx context.Context, state multistep.StateBag) mul
 		if ctx.Err() != nil {
 			return fail(state, ctx.Err())
 		}
-		return fail(state, fmt.Errorf("Sysprep did not shut the VM down within %s (the VM has no network, check "+
+		return fail(state, fmt.Errorf("waiting for Sysprep to shut the VM down (sysprep_timeout %s; the VM has no network, check "+
 			`C:\Windows\System32\Sysprep\Panther\setupact.log on it): %w`, c.SysprepTimeout, err))
 	}
 	return multistep.ActionContinue

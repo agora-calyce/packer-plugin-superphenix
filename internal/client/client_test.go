@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -249,5 +250,78 @@ func TestMergeUserDataEmptyBase(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("merged config lacks %q:\n%s", want, got)
 		}
+	}
+}
+
+// A 403 that goes away (seen on GET instance during a Sysprep shutdown) must not fail the wait.
+func TestWaitRetriesShortForbidden(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n++; n < 3 {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		w.Write([]byte(`{"vm":{"status":{"printableStatus":"Stopped"}}}`))
+	}))
+	defer srv.Close()
+	if err := New(srv.URL, "o", "az", "p", "t").WaitStopped(context.Background(), "i", time.Millisecond); err != nil || n != 3 {
+		t.Fatalf("expected 3 calls without error, got %d, err=%v", n, err)
+	}
+}
+
+// A real permission error stays 403: it must fail once forbiddenGrace is over, not loop until the timeout.
+func TestWaitFailsOnLongForbidden(t *testing.T) {
+	old := forbiddenGrace
+	forbiddenGrace = 20 * time.Millisecond
+	defer func() { forbiddenGrace = old }()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := New(srv.URL, "o", "az", "p", "t").WaitStopped(ctx, "i", time.Millisecond)
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != http.StatusForbidden || ctx.Err() != nil {
+		t.Fatalf("a lasting 403 must fail with the 403 before the context ends, got %v (ctx %v)", err, ctx.Err())
+	}
+}
+
+// 403, then a different answer, then 403 again: each series has its own grace.
+func TestForbiddenRunResetsOnOtherAnswer(t *testing.T) {
+	old := forbiddenGrace
+	forbiddenGrace = 50 * time.Millisecond
+	defer func() { forbiddenGrace = old }()
+	var f forbiddenRun
+	forbidden := &StatusError{Code: http.StatusForbidden}
+	if !f.retry(forbidden) {
+		t.Fatal("first 403 must be retried")
+	}
+	time.Sleep(70 * time.Millisecond)
+	if f.retry(nil); !f.retry(forbidden) {
+		t.Fatal("a success must start a new series")
+	}
+	time.Sleep(70 * time.Millisecond)
+	if f.retry(forbidden) {
+		t.Fatal("a series longer than the grace must stop being retried")
+	}
+}
+
+func TestDeleteInstanceAndDiskRetryForbidden(t *testing.T) {
+	deleteInstanceRetry, mountedRetry = time.Millisecond, time.Millisecond
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls++; calls%3 != 0 {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+		}
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "o", "az", "p", "t")
+	if err := c.DeleteInstance(context.Background(), "i"); err != nil || calls != 3 {
+		t.Fatalf("DeleteInstance: expected 3 calls without error, got %d, err=%v", calls, err)
+	}
+	calls = 0
+	if err := c.DeleteDiskIfExists(context.Background(), "d"); err != nil || calls != 3 {
+		t.Fatalf("DeleteDiskIfExists: expected 3 calls without error, got %d, err=%v", calls, err)
 	}
 }

@@ -28,6 +28,7 @@ Things to know:
 - `cloudInit.custom = true` **replaces** Superphenix's cloud-init (which creates the `spx` user): the plugin creates the SSH user itself, with passwordless `sudo`.
 - Deleting a VM does not delete its disks: the plugin creates them separately and deletes them explicitly.
 - VM deletion is asynchronous: its disk stays "mounted", and deleting it can return 500, for several minutes. Disk deletion is retried for 10 min.
+- The API sometimes answers `403 Forbidden` to a call that works a moment later with the same token (`GET instance` while a VM shuts down after Sysprep, `DELETE disk` during a VM deletion; the audit log lists the 403 on writes, never reads). Polling and deletions retry a 403 for up to 60 seconds (`forbiddenGrace`); a longer series is a real permission error.
 - A VM that starts before its disks are imported finds nothing bootable: the plugin waits for `Succeeded` on every disk before creating the VM.
 - A `http` disk import is done by a Superphenix pod that has **no route to the runner's private IP**: imported URLs must be reachable by Superphenix itself.
 - Waits (IP, import, stop) retry transient errors (5xx, network) until their deadline; any other error stops them.

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -46,11 +47,14 @@ func (c *Client) Call(ctx context.Context, method, resource string, in, out any)
 	}
 	res, err := c.HTTP.Do(req)
 	if err != nil {
+		log.Printf("[DEBUG] spx api: %s %s: %v", method, resource, err)
 		return err
 	}
 	defer res.Body.Close()
 	data, _ := io.ReadAll(res.Body)
+	log.Printf("[DEBUG] spx api: %s %s: %s", method, resource, res.Status) // never the token
 	if res.StatusCode/100 != 2 {
+		log.Printf("[DEBUG] spx api: %s %s: response body: %.300s", method, resource, strings.TrimSpace(string(data)))
 		return &StatusError{res.StatusCode, fmt.Sprintf("%s %s: %s: %s", method, resource, res.Status, strings.TrimSpace(string(data)))}
 	}
 	if out != nil && len(data) > 0 {
@@ -101,13 +105,14 @@ func (c *Client) StopInstance(ctx context.Context, id string) error {
 // deleteInstanceRetry: delay between two attempts after a transient error while deleting an instance.
 var deleteInstanceRetry = 5 * time.Second
 
-// DeleteInstance retries (2 min max) on 5xx and network errors: it is called from cleanup paths, where a single
+// DeleteInstance retries (2 min max) on 5xx, network errors and a short series of 403: it is called from cleanup paths, where a single
 // transient failure would leak the VM and make every disk deletion wait for a VM that never goes away.
 func (c *Client) DeleteInstance(ctx context.Context, id string) error {
 	deadline := time.Now().Add(2 * time.Minute)
+	var f forbiddenRun
 	for {
 		err := c.Call(ctx, "DELETE", "instance/"+id, nil, nil)
-		if err == nil || !transient(err) || time.Now().After(deadline) {
+		if retry403 := f.retry(err); err == nil || !(transient(err) || retry403) || time.Now().After(deadline) {
 			return err
 		}
 		select {
