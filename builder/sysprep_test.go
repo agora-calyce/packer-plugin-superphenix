@@ -69,6 +69,7 @@ func TestSysprepLaunchesThenWaitsForStop(t *testing.T) {
 	api, _ := statusAPI(t, "Stopped")
 	comm := &packersdk.MockCommunicator{}
 	c := &Config{Sysprep: true, SysprepUnattend: `C:\u.xml`, SysprepTimeout: time.Minute}
+	c.Comm.WinRMPassword = "s3cret"
 	if (stepSysprepWindows{}).Run(context.Background(), sysprepBag(api, c, comm)) != multistep.ActionContinue {
 		t.Fatal("want continue")
 	}
@@ -77,6 +78,14 @@ func TestSysprepLaunchesThenWaitsForStop(t *testing.T) {
 		if !strings.Contains(script, want) {
 			t.Errorf("launch script lacks %q:\n%s", want, script)
 		}
+	}
+	for _, want := range []string{"WindowsIdentity]::GetCurrent().Name", "-LogonType S4U", "-ne 'Running') { throw"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("launch script lacks %q:\n%s", want, script)
+		}
+	}
+	if strings.Contains(script, "SYSTEM") || strings.Contains(script, "s3cret") {
+		t.Errorf("Sysprep must run as the build account, without its password:\n%s", script)
 	}
 	if strings.Contains(script, "-Wait") {
 		t.Error("the launch must not wait for Sysprep")

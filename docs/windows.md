@@ -260,7 +260,7 @@ Optional: set `sysprep = true` to generalize the image (`sysprep.exe /generalize
 last action. Without it, nothing changes.
 
 - Sysprep removes the network adapter, which cuts WinRM. So it runs **after** the final account is set up
-  (`winrm_final_*`, which needs WinRM), launched detached (a one-shot `SYSTEM` task), and the plugin then waits for the
+  (`winrm_final_*`, which needs WinRM), launched detached (a one-shot task run as the build account, without storing its password), and the plugin then waits for the
   VM to shut down through the Superphenix API, up to `sysprep_timeout` (30 minutes by default).
 - Sysprep shuts the VM down itself (`/shutdown`): that is the only signal that it finished, since the VM has no
   network. If the VM is still up at the timeout, Sysprep failed; the build stops and the log is on the VM:

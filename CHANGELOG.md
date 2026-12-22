@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 - Unreleased
+
+### Changed
+- Windows, `sysprep`: Sysprep now runs as the build account instead of `SYSTEM`, which Microsoft does not support on Windows 11 24H2 / Server 2025 (XAML packages not registered, `explorer.exe` crashes). Meant to fix the black screen at an early first logon on Windows Server 2025: normal desktop on two fresh deployments, only one of them with the logon during the first-boot servicing (`TiWorker`), so more runs are needed. Rebuild the image to get the change.
+- Windows, `sysprep`: the build fails at once, with the task result code, when the Sysprep task does not start, instead of waiting for `sysprep_timeout`.
+
 ## 0.1.5 - Unreleased
 
 ### Added
