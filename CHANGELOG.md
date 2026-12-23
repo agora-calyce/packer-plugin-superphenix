@@ -1,12 +1,6 @@
 # Changelog
 
-## 0.1.6 - Unreleased
-
-### Changed
-- Windows, `sysprep`: Sysprep now runs as the build account instead of `SYSTEM`, which Microsoft does not support on Windows 11 24H2 / Server 2025 (XAML packages not registered, `explorer.exe` crashes). Meant to fix the black screen at an early first logon on Windows Server 2025: normal desktop on two fresh deployments, only one of them with the logon during the first-boot servicing (`TiWorker`), so more runs are needed. Rebuild the image to get the change.
-- Windows, `sysprep`: the build fails at once, with the task result code, when the Sysprep task does not start, instead of waiting for `sysprep_timeout`.
-
-## 0.1.5 - Unreleased
+## 0.1.5 - 2026-12-23
 
 ### Added
 - API client: every Superphenix call is logged at debug level (method, resource, status; never the token), visible with `PACKER_LOG=1`. Helps trace `4xx`/`5xx` during cleanup.
@@ -19,6 +13,8 @@
 ### Changed
 - Windows, `winrm_final_username`: the first-boot task now deletes the build account before touching WSMan, and skips the WSMan settings when the WinRM service is disabled. With WinRM disabled by an unattend, the task could hang on `Set-Item WSMan:` and never delete the build account (it stayed enabled on the logon screen). Validated on Windows Server 2022 (build account gone at the first boot, with WinRM disabled by the unattend). Rebuild the image to get the fix.
 - Windows, `winrm_final_username`: the first-boot task restarts `LogonUI` after deleting the build account. The task runs at startup, in parallel with the logon screen, which could keep showing the deleted account until a logoff (seen on Windows Server 2025). Not yet validated on a real build.
+- Windows, `sysprep`: Sysprep now runs as the build account instead of `SYSTEM`, which Microsoft does not support on Windows 11 24H2 / Server 2025 (XAML packages not registered, `explorer.exe` crashes). Fixes the black screen at an early first logon on Windows Server 2025: normal desktop on five fresh deployments, four of them with the logon during the first-boot servicing (`TiWorker`). Rebuild the image to get the change.
+- Windows, `sysprep`: the build fails at once, with the task result code, when the Sysprep task does not start, instead of waiting for `sysprep_timeout`.
 
 ## 0.1.4 - Unreleased
 
