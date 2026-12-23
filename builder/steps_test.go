@@ -199,6 +199,7 @@ func TestFinalizeWindows(t *testing.T) {
 		t.Fatal("want continue")
 	}
 	for _, want := range []string{"New-LocalUser -Name 'ops'", "'it''s'", "Remove-LocalUser -Name ''packer'' -ErrorAction Stop", "Remove-Item $PSCommandPath", `LogonUI\UserTile'' -Name $sid`, "(Get-LocalUser -Name ''packer'').SID.Value",
+		"Unregister-ScheduledTask -TaskName PackerSysprep -Confirm:$false -ErrorAction SilentlyContinue",
 		"if ($adm.Name -eq 'ops')", "Enable-LocalUser -SID $adm.SID", "if ($adm.Name -ne 'packer')", "Disable-LocalUser -SID $adm.SID"} {
 		if !strings.Contains(c.script, want) {
 			t.Errorf("script lacks %q:\n%s", want, c.script)

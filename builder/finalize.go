@@ -19,8 +19,9 @@ func psq(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" 
 const lockedPassword = `(ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force)`
 
 // finalizeScript sets up the final administrator account and registers a one-shot startup task (SYSTEM) that, at
-// the first boot of the image, deletes the build account (first) and turns unencrypted Basic WinRM off. Both must wait: Packer's
-// own session runs as the build account over Basic. The password only lives in this script, deleted when it ends.
+// the first boot of the image, deletes the build account (first), turns unencrypted Basic WinRM off and removes the
+// PackerSysprep task. The first two must wait: Packer's own session runs as the build account over Basic. The
+// password only lives in this script, deleted when it ends.
 //
 // The built-in administrator (SID ...-500, named Administrator or Administrateur by language) always exists and the
 // answer file gives it the build password. When user is that account, it only gets the final password and is
@@ -46,6 +47,8 @@ func finalizeScript(build, user, password string) string {
 			"Start-Service WinRM -ErrorAction SilentlyContinue; " +
 			"Set-Item WSMan:\\localhost\\Service\\AllowUnencrypted $false -ErrorAction SilentlyContinue; " +
 			"Set-Item WSMan:\\localhost\\Service\\Auth\\Basic $false -ErrorAction SilentlyContinue }",
+		// Left by sysprepLaunch; absent without `sysprep`.
+		"Unregister-ScheduledTask -TaskName PackerSysprep -Confirm:$false -ErrorAction SilentlyContinue",
 		"Unregister-ScheduledTask -TaskName PackerFinalize -Confirm:$false",
 	}, "; ")
 	return strings.Join([]string{
