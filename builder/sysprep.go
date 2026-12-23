@@ -25,7 +25,8 @@ func finishSteps() []multistep.Step {
 // The task runs as the build account (the identity of the WinRM session), not SYSTEM: Microsoft does not support Sysprep
 // as SYSTEM on Windows 11 24H2 / Server 2025 (XAML packages not registered). S4U = no logged-on session needed and no
 // password stored in the image. A task that does not start would otherwise only show at sysprep_timeout.
-// ponytail: the (trigger-less) PackerSysprep task stays in the image, harmless; delete it at first boot if it matters.
+// The (trigger-less) PackerSysprep task is removed at the image's first boot by the finalizeScript startup task.
+// ponytail: without winrm_final_username there is no such task, so PackerSysprep stays in the image, harmless.
 func sysprepLaunch(unattend string) string {
 	args := "/generalize /oobe /shutdown /quiet"
 	if unattend != "" {

@@ -15,6 +15,7 @@
 - Windows, `winrm_final_username`: the first-boot task restarts `LogonUI` after deleting the build account. The task runs at startup, in parallel with the logon screen, which could keep showing the deleted account until a logoff (seen on Windows Server 2025). Not yet validated on a real build.
 - Windows, `sysprep`: Sysprep now runs as the build account instead of `SYSTEM`, which Microsoft does not support on Windows 11 24H2 / Server 2025 (XAML packages not registered, `explorer.exe` crashes). Fixes the black screen at an early first logon on Windows Server 2025: normal desktop on five fresh deployments, four of them with the logon during the first-boot servicing (`TiWorker`). Rebuild the image to get the change.
 - Windows, `sysprep`: the build fails at once, with the task result code, when the Sysprep task does not start, instead of waiting for `sysprep_timeout`.
+- Windows, `sysprep` with `winrm_final_username`: the first-boot task also deletes the `PackerSysprep` scheduled task, which stayed in the image. Covered by unit tests only, not yet validated on a real build. Rebuild the image to get the change.
 
 ## 0.1.4 - Unreleased
 

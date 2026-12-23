@@ -235,6 +235,7 @@ Packer's own session runs as the build account):
   offered is the final one;
 - the logon screen is restarted (`LogonUI`) so that it no longer lists the deleted build account if it was already displayed;
 - unencrypted Basic authentication on WinRM is turned off (after the account removal, and skipped if the WinRM service is disabled, for example by an unattend: a disabled service listens to nothing);
+- with `sysprep = true`, the `PackerSysprep` scheduled task that ran Sysprep is deleted;
 - if the build account was itself the built-in administrator (`winrm_username = "Administrateur"`), it cannot be deleted:
   it is disabled and gets a random password. This case is only covered by unit tests, not validated on a real
   build: keep a dedicated build account (`packer`, the default) rather than the built-in administrator.
