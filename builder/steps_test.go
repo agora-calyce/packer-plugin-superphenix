@@ -204,6 +204,11 @@ func TestFinalizeWindows(t *testing.T) {
 			t.Errorf("script lacks %q:\n%s", want, c.script)
 		}
 	}
+	// The account removal must come before any WSMan call (which can hang with WinRM disabled), itself guarded.
+	rm, ui, ws, guard := strings.Index(c.script, "Remove-LocalUser"), strings.Index(c.script, "Stop-Process -Name LogonUI"), strings.Index(c.script, "Set-Item WSMan"), strings.Index(c.script, "StartType -ne ''Disabled''")
+	if rm < 0 || ui < rm || guard < ui || ws < guard {
+		t.Errorf("want Remove-LocalUser < LogonUI restart < Disabled guard < Set-Item WSMan, got %d %d %d %d", rm, ui, guard, ws)
+	}
 	if strings.Contains(c.cmd, "it's") {
 		t.Error("password must not be on the command line")
 	}

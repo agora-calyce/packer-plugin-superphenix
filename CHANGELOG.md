@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.5 - 2026-12-23
+
+### Added
+- API client: every Superphenix call is logged at debug level (method, resource, status; never the token), visible with `PACKER_LOG=1`. Helps trace `4xx`/`5xx` during cleanup.
+- API client: the body of a non-2xx answer is also logged at debug level (first 300 characters), to identify which check refuses a call.
+
+### Fixed
+- A `403 Forbidden` on a polling call (VM state, disk import, IP) or on a deletion no longer fails the build at once. The API sometimes answers 403 to a call that works a moment later with the same token (seen on `GET instance` while a VM shuts down after Sysprep, and on `DELETE disk` during a VM deletion). A 403 that goes on for more than 60 seconds is still an error. Before, a single 403 in the Sysprep wait failed the step, and the build deleted its VM and disks.
+- Sysprep wait error: the message no longer claims the VM did not shut down "within `sysprep_timeout`" when the wait failed earlier (for example on an API error).
+
+### Changed
+- Windows, `winrm_final_username`: the first-boot task now deletes the build account before touching WSMan, and skips the WSMan settings when the WinRM service is disabled. With WinRM disabled by an unattend, the task could hang on `Set-Item WSMan:` and never delete the build account (it stayed enabled on the logon screen). Validated on Windows Server 2022 (build account gone at the first boot, with WinRM disabled by the unattend). Rebuild the image to get the fix.
+- Windows, `winrm_final_username`: the first-boot task restarts `LogonUI` after deleting the build account. The task runs at startup, in parallel with the logon screen, which could keep showing the deleted account until a logoff (seen on Windows Server 2025). Not yet validated on a real build.
+- Windows, `sysprep`: Sysprep now runs as the build account instead of `SYSTEM`, which Microsoft does not support on Windows 11 24H2 / Server 2025 (XAML packages not registered, `explorer.exe` crashes). Fixes the black screen at an early first logon on Windows Server 2025: normal desktop on five fresh deployments, four of them with the logon during the first-boot servicing (`TiWorker`). Rebuild the image to get the change.
+- Windows, `sysprep`: the build fails at once, with the task result code, when the Sysprep task does not start, instead of waiting for `sysprep_timeout`.
+
 ## 0.1.4 - Unreleased
 
 ### Added

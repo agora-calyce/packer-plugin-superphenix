@@ -111,7 +111,7 @@ type Config struct {
 	FinalPassword string `mapstructure:"winrm_final_password"`
 	// WinRM builds: run Sysprep (`/generalize /oobe /shutdown /quiet`) as the very last action, after
 	// `winrm_final_username` is set up. Sysprep removes the network adapter, so it is launched detached (one-shot
-	// SYSTEM task) and the plugin waits for the VM to shut down through the Superphenix API, not through WinRM.
+	// task, run as the build account) and the plugin waits for the VM to shut down through the Superphenix API, not through WinRM.
 	// Off by default.
 	Sysprep bool `mapstructure:"sysprep"`
 	// Path, on the VM, of an unattend file for Sysprep (`/unattend:`), written beforehand by a provisioner, for

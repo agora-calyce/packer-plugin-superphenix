@@ -20,8 +20,11 @@ func finishSteps() []multistep.Step {
 	return []multistep.Step{stepFinalizeWindows{}, stepSysprepWindows{}, &stepStop{}, &stepDropISO{}}
 }
 
-// sysprepLaunch returns the PowerShell that registers and starts a one-shot SYSTEM task running Sysprep: the WinRM
-// command returns at once, before the adapter disappears. The unattend path goes inside the task's argument string.
+// sysprepLaunch returns the PowerShell that registers and starts a one-shot task running Sysprep: the WinRM command
+// returns once the task runs, before the adapter disappears. The unattend path goes inside the task's argument string.
+// The task runs as the build account (the identity of the WinRM session), not SYSTEM: Microsoft does not support Sysprep
+// as SYSTEM on Windows 11 24H2 / Server 2025 (XAML packages not registered). S4U = no logged-on session needed and no
+// password stored in the image. A task that does not start would otherwise only show at sysprep_timeout.
 // ponytail: the (trigger-less) PackerSysprep task stays in the image, harmless; delete it at first boot if it matters.
 func sysprepLaunch(unattend string) string {
 	args := "/generalize /oobe /shutdown /quiet"
@@ -30,9 +33,13 @@ func sysprepLaunch(unattend string) string {
 	}
 	return strings.Join([]string{
 		"$ErrorActionPreference = 'Stop'",
-		"Register-ScheduledTask -TaskName PackerSysprep -User SYSTEM -RunLevel Highest -Force " +
+		"$p = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType S4U -RunLevel Highest",
+		"Register-ScheduledTask -TaskName PackerSysprep -Principal $p -Force " +
 			`-Action (New-ScheduledTaskAction -Execute "$env:windir\System32\Sysprep\sysprep.exe" -Argument ` + psq(args) + ") | Out-Null",
 		"Start-ScheduledTask -TaskName PackerSysprep",
+		"for ($i = 0; $i -lt 20 -and (Get-ScheduledTask -TaskName PackerSysprep).State -ne 'Running'; $i++) { Start-Sleep 1 }",
+		"if ((Get-ScheduledTask -TaskName PackerSysprep).State -ne 'Running') { throw ('the PackerSysprep task is not running, " +
+			"last result 0x{0:X}' -f (Get-ScheduledTaskInfo -TaskName PackerSysprep).LastTaskResult) }",
 	}, "; ")
 }
 
@@ -77,7 +84,7 @@ func (stepSysprepWindows) Run(ctx context.Context, state multistep.StateBag) mul
 		if ctx.Err() != nil {
 			return fail(state, ctx.Err())
 		}
-		return fail(state, fmt.Errorf("Sysprep did not shut the VM down within %s (the VM has no network, check "+
+		return fail(state, fmt.Errorf("waiting for Sysprep to shut the VM down (sysprep_timeout %s; the VM has no network, check "+
 			`C:\Windows\System32\Sysprep\Panther\setupact.log on it): %w`, c.SysprepTimeout, err))
 	}
 	return multistep.ActionContinue

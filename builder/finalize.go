@@ -19,7 +19,7 @@ func psq(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" 
 const lockedPassword = `(ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force)`
 
 // finalizeScript sets up the final administrator account and registers a one-shot startup task (SYSTEM) that, at
-// the first boot of the image, deletes the build account and turns unencrypted Basic WinRM off. Both must wait: Packer's
+// the first boot of the image, deletes the build account (first) and turns unencrypted Basic WinRM off. Both must wait: Packer's
 // own session runs as the build account over Basic. The password only lives in this script, deleted when it ends.
 //
 // The built-in administrator (SID ...-500, named Administrator or Administrateur by language) always exists and the
@@ -28,9 +28,6 @@ const lockedPassword = `(ConvertTo-SecureString ([guid]::NewGuid().ToString('N')
 // build account itself, which the startup task then locks (a built-in account cannot be deleted).
 func finalizeScript(build, user, password string) string {
 	deferred := strings.Join([]string{
-		"Start-Service WinRM -ErrorAction SilentlyContinue",
-		"Set-Item WSMan:\\localhost\\Service\\AllowUnencrypted $false -ErrorAction SilentlyContinue",
-		"Set-Item WSMan:\\localhost\\Service\\Auth\\Basic $false -ErrorAction SilentlyContinue",
 		// -ErrorAction Stop: refusing to delete a built-in account is a non-terminating error that catch would not see.
 		// The SID must be read before the account is gone: the logon screen caches one tile per SID in UserTile.
 		"$sid = (Get-LocalUser -Name " + psq(build) + ").SID.Value",
@@ -40,6 +37,15 @@ func finalizeScript(build, user, password string) string {
 		// built-in administrator, -500) and the last logged-on user.
 		`if ($sid -and $sid -notlike '*-500') { Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI\UserTile' -Name $sid -ErrorAction SilentlyContinue }`,
 		`Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI' -Name LastLoggedOnUser, LastLoggedOnSAMUser, LastLoggedOnDisplayName, LastLoggedOnUserSID, SelectedUserSID -ErrorAction SilentlyContinue`,
+		// The logon screen may already be up (this task runs at startup, in parallel with it) and keeps showing the
+		// deleted account. Winlogon restarts LogonUI at once with the fresh list; it is a no-op when no LogonUI runs.
+		"Stop-Process -Name LogonUI -Force -ErrorAction SilentlyContinue",
+		// Last, and only when the service can start: with WinRM disabled (an unattend can do it), the WSMan provider
+		// can hang, and the account removal above must not wait for it. A disabled service listens to nothing anyway.
+		"if ((Get-Service WinRM -ErrorAction SilentlyContinue).StartType -ne 'Disabled') { " +
+			"Start-Service WinRM -ErrorAction SilentlyContinue; " +
+			"Set-Item WSMan:\\localhost\\Service\\AllowUnencrypted $false -ErrorAction SilentlyContinue; " +
+			"Set-Item WSMan:\\localhost\\Service\\Auth\\Basic $false -ErrorAction SilentlyContinue }",
 		"Unregister-ScheduledTask -TaskName PackerFinalize -Confirm:$false",
 	}, "; ")
 	return strings.Join([]string{

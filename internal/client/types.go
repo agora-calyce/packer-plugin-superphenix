@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -169,14 +170,15 @@ func (c *Client) GetInstance(ctx context.Context, id string) (*Instance, error) 
 }
 
 // poll calls check every `every` until it reports done, fails for good, or ctx ends. Transient API errors
-// (5xx, network, per-request timeout) are retried until the deadline: one bad answer must not fail, and
-// therefore delete, a build that has been running for half an hour.
+// (5xx, network, per-request timeout, and 403 for up to forbiddenGrace) are retried until the deadline: one bad
+// answer must not fail, and therefore delete, a build that has been running for half an hour.
 func poll(ctx context.Context, every time.Duration, what string, check func() (bool, error)) error {
 	t := time.NewTicker(every)
 	defer t.Stop()
+	var f forbiddenRun
 	for {
 		done, err := check()
-		if err != nil && !transient(err) {
+		if retry403 := f.retry(err); err != nil && !transient(err) && !retry403 {
 			return err
 		}
 		if done {
@@ -188,6 +190,27 @@ func poll(ctx context.Context, every time.Duration, what string, check func() (b
 		case <-t.C:
 		}
 	}
+}
+
+// forbiddenGrace: how long consecutive 403 answers are retried. The API sometimes answers 403 for a call that
+// works a moment later with the same token (seen on GET instance while a VM shuts down, and on DELETE disk
+// during a VM deletion); a real permission error stays 403 and fails once the grace is over.
+var forbiddenGrace = 60 * time.Second
+
+// forbiddenRun tracks an uninterrupted series of 403 answers.
+type forbiddenRun struct{ since time.Time }
+
+// retry reports whether err is a 403 still within forbiddenGrace; any other outcome ends the series.
+func (f *forbiddenRun) retry(err error) bool {
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != http.StatusForbidden {
+		f.since = time.Time{}
+		return false
+	}
+	if f.since.IsZero() {
+		f.since = time.Now()
+	}
+	return time.Since(f.since) <= forbiddenGrace
 }
 
 // transient: a 5xx answer or a network-level failure (refused, reset, timeout), worth another try.
@@ -238,14 +261,16 @@ var mountedRetry = 5 * time.Second
 // VM deletion is asynchronous, its disk stays mounted for a while.
 func (c *Client) DeleteDiskIfExists(ctx context.Context, id string) error {
 	deadline := time.Now().Add(10 * time.Minute)
+	var f forbiddenRun
 	for {
 		err := c.DeleteDisk(ctx, id)
 		if err == nil || IsNotFound(err) {
 			return nil
 		}
-		// "mounted" or transient 5xx (seen right after VM deletion): retry.
+		// "mounted", transient 5xx (seen right after VM deletion) or a short series of 403: retry.
 		var se *StatusError
-		retry := strings.Contains(err.Error(), "mounted") || (errors.As(err, &se) && se.Code >= 500)
+		retry403 := f.retry(err)
+		retry := strings.Contains(err.Error(), "mounted") || (errors.As(err, &se) && se.Code >= 500) || retry403
 		if !retry || time.Now().After(deadline) {
 			return err
 		}

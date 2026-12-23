@@ -233,7 +233,8 @@ Packer's own session runs as the build account):
 
 - the build account `packer` and its profile are deleted, and so is its tile on the logon screen: the only account
   offered is the final one;
-- unencrypted Basic authentication on WinRM is turned off;
+- the logon screen is restarted (`LogonUI`) so that it no longer lists the deleted build account if it was already displayed;
+- unencrypted Basic authentication on WinRM is turned off (after the account removal, and skipped if the WinRM service is disabled, for example by an unattend: a disabled service listens to nothing);
 - if the build account was itself the built-in administrator (`winrm_username = "Administrateur"`), it cannot be deleted:
   it is disabled and gets a random password. This case is only covered by unit tests, not validated on a real
   build: keep a dedicated build account (`packer`, the default) rather than the built-in administrator.
@@ -259,7 +260,7 @@ Optional: set `sysprep = true` to generalize the image (`sysprep.exe /generalize
 last action. Without it, nothing changes.
 
 - Sysprep removes the network adapter, which cuts WinRM. So it runs **after** the final account is set up
-  (`winrm_final_*`, which needs WinRM), launched detached (a one-shot `SYSTEM` task), and the plugin then waits for the
+  (`winrm_final_*`, which needs WinRM), launched detached (a one-shot task run as the build account, without storing its password), and the plugin then waits for the
   VM to shut down through the Superphenix API, up to `sysprep_timeout` (30 minutes by default).
 - Sysprep shuts the VM down itself (`/shutdown`): that is the only signal that it finished, since the VM has no
   network. If the VM is still up at the timeout, Sysprep failed; the build stops and the log is on the VM:
